@@ -1,0 +1,174 @@
+---
+title: "Análisis de Correspondencia Múltiple (ACM)"
+subtitle: "Movilidad de estudiantes hacia la UNALM"
+author: "Camila — PC2 Técnicas Multivariadas 2026-II (pregunta 3)"
+date: "17 de noviembre de 2026"
+output:
+  html_document:
+    toc: true
+    toc_float: true
+    number_sections: true
+    theme: flatly
+    highlight: tango
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, warning = FALSE, message = FALSE,
+                      fig.align = "center", fig.width = 8, fig.height = 5)
+```
+
+# Datos
+
+Encuesta **simulada** a 320 estudiantes de la UNALM (Lima Este) con cuatro variables activas:
+`zona` de residencia (Este, Centro, Norte, Sur), nivel socioeconómico `nse` (Bajo, Medio, Alto),
+transporte principal `tran` (Bus, Metro = Metr
+tiempo de viaje `tiem` (t30m < 30 min, t30a60, t60a90, t90M > 90 min). **Objetivo:** identificar
+perfiles de movilidad a partir de la asociación entre las 15 categorías.
+
+```{r paquetes}
+library(FactoClass)   # dudi.acm, acm.burt (ade4)
+library(FactoMineR)   # MCA
+library(factoextra)   # gráficos
+```
+
+```{r datos}
+cod <- "
+1211 2122 1211 1342 4114 1142 4224 1311 2311 1241 4314 1341 1141 1141 4123 3114 1213 2142 1212 1331
+3214 1211 4223 4114 3122 1331 4214 1241 1211 4114 3224 1221 3213 4213 3123 1131 1123 2332 3124 4123
+2333 1333 1331 4214 4224 3112 4333 4333 3323 3213 2214 3233 4232 1241 4113 1332 3112 3224 2113 1341
+3122 1221 2241 4113 4114 2112 4224 2113 4122 3124 1242 2212 2212 2333 4122 2212 4123 3123 1341 3212
+4314 1342 1111 4113 1111 1241 2323 2341 4123 2123 4224 2132 1114 1211 4114 1211 1121 1341 2142 4112
+1232 1333 1312 1113 1111 2122 4123 1111 2112 3233 1241 3113 2113 1241 2112 3114 4123 2212 3213 4312
+3114 2124 1312 4124 3114 3124 2231 4232 4223 1221 3124 1122 1331 2114 3233 3114 4332 3332 1241 2222
+2111 1331 2242 1141 4213 2123 2222 2113 2223 1321 2231 1111 1213 2111 1341 1141 4222 2333 2233 3213
+4123 4224 1241 2333 2122 2223 2213 4113 1212 2223 2213 4213 3224 4214 3114 4113 2124 3114 2333 4233
+3214 2214 1341 2123 4113 1231 4123 2113 2113 3234 1331 1241 1111 3123 1331 2332 4113 2311 2243 1221
+1333 1241 3334 2113 3143 4122 2122 4112 1331 3121 4224 1241 4223 2123 1212 1341 3314 1332 1211 2232
+1331 4223 1331 3122 4332 4114 3213 1331 1211 1241 1341 3234 1233 2114 4114 2113 3123 2231 3224 2342
+2332 1111 3114 2224 4222 3224 3114 3223 1241 3123 1141 1113 4332 4314 3213 3123 1111 4113 1243 2222
+3112 1312 4332 2113 3121 2234 2122 2242 1111 4214 4333 3114 2223 2231 1212 1332 4223 1341 1211 4113
+3114 1331 4123 1232 2232 3124 4113 1242 2143 2242 1211 2223 1341 1111 4124 1111 4214 1331 2212 2212
+3114 1241 3334 4124 4123 4123 3123 2141 4213 1112 1241 4313 3113 2222 2243 1223 1341 3124 3213 2342
+"
+cod <- strsplit(trimws(gsub("\\s+", " ", cod)), " ")[[1]]
+Y <- data.frame(
+  zona = factor(substr(cod, 1, 1), levels = c("1","2","3","4"),
+                labels = c("Este", "Centro", "Norte", "Sur")),
+  nse  = factor(substr(cod, 2, 2), levels = c("1","2","3"),
+                labels = c("Bajo", "Medio", "Alto")),
+  tran = factor(substr(cod, 3, 3), levels = c("1","2","3","4"),
+                labels = c("Bus", "Metro", "Auto", "Activo")),
+  tiem = factor(substr(cod, 4, 4), levels = c("1","2","3","4"),
+                labels = c("t30m", "t30a60", "t60a90", "t90M"))
+)
+dim(Y)
+summary(Y)
+```
+
+# Tabla de Burt
+
+Cruza las 15 categorías: en la diagonal están las frecuencias y fuera de ella las tablas de
+contingencia de cada par de variables.
+
+```{r burt}
+B <- acm.burt(Y, Y)
+knitr::kable(B)
+```
+
+Por ejemplo, de los 105 estudiantes de Lima Este, 74 llegan en menos de 30 minutos; de los 68 de
+NSE alto, 37 usan auto; y ninguno de Lima Sur llega en menos de media hora.
+
+# Valores propios y número de ejes
+
+Hay p − s = 15 − 4 = 11 valores propios no nulos y la inercia total es p/s − 1 = 2.75.
+
+```{r dudi}
+acm <- dudi.acm(Y, scannf = FALSE, nf = 5)
+eiglst <- data.frame(vp = acm$eig,
+                     porce = acm$eig * 100 / sum(acm$eig),
+                     acupor = cumsum(acm$eig) * 100 / sum(acm$eig))
+knitr::kable(round(eiglst, 4))
+sum(acm$eig)
+```
+
+```{r histograma-vp}
+barplot(acm$eig, names.arg = 1:length(acm$eig), cex.axis = 0.8,
+        col = "darkolivegreen1", main = "Histograma de valores propios",
+        xlab = "Eje", ylab = "Valor propio")
+abline(h = 1 / ncol(Y), col = "red", lty = 2)    # criterio 1/s
+```
+
+En el ACM el porcentaje de inercia subestima la calidad de representación, por eso se usa la
+corrección de Benzécri sobre los valores propios mayores que 1/s = 0.25:
+
+```{r benzecri}
+s    <- ncol(Y)
+lam  <- acm$eig[acm$eig > 1 / s]
+benz <- ((s / (s - 1)) * (lam - 1 / s))^2
+knitr::kable(data.frame(eje = seq_along(lam), vp = round(lam, 4),
+                        vp_corregido = round(benz, 5),
+                        porc_corregido = round(100 * benz / sum(benz), 2),
+                        acum = round(cumsum(100 * benz / sum(benz)), 2)))
+```
+
+El primer eje destaca en el histograma (0.588) y, corregido, explica el 88.2 %; los dos primeros
+llegan al 96.9 %. **Se retiene el primer plano factorial.**
+
+# ACM con FactoMineR
+
+```{r mca}
+fit2 <- MCA(Y, graph = FALSE)
+```
+
+```{r categorias}
+tab_cat <- cbind(fit2$var$coord[, 1:2], fit2$var$contrib[, 1:2],
+                 fit2$var$cos2[, 1:2], fit2$var$v.test[, 1:2])
+colnames(tab_cat) <- c("coord1", "coord2", "ctr1", "ctr2",
+                       "cos2_1", "cos2_2", "vtest1", "vtest2")
+knitr::kable(round(tab_cat, 3))
+```
+
+Si |v.test| > 1.96 la categoría aporta significativamente al eje. En el eje 1 solo Centro,
+Medio y t30a60 no son significativas: son las categorías intermedias.
+
+```{r eta2}
+knitr::kable(round(fit2$var$eta2[, 1:2], 3))   # razón de correlación
+```
+
+El eje 1 está ligado sobre todo a **zona** (η² = 0.700) y **tiempo** (0.681); el eje 2 a
+**transporte** (0.465) y **tiempo** (0.440).
+
+```{r mapa-categorias, fig.width=8, fig.height=6}
+fviz_mca_var(fit2, col.var = "contrib", repel = TRUE,
+             gradient.cols = c("#00AFBB", "#E7B800", "#FC4E07"),
+             title = "Categorías en el primer plano (color = contribución)")
+```
+
+```{r contrib1}
+fviz_contrib(fit2, choice = "var", axes = 1, fill = "mediumspringgreen",
+             color = "mediumorchid4")
+```
+
+```{r contrib2}
+fviz_contrib(fit2, choice = "var", axes = 2, fill = "lemonchiffon",
+             color = "lightcoral")
+```
+
+```{r individuos, fig.width=8, fig.height=6}
+fviz_mca_ind(fit2, habillage = "zona", addEllipses = TRUE,
+             ellipse.type = "confidence", label = "none",
+             palette = c("#00AFBB", "#E7B800", "#FC4E07", "#7B68EE"),
+             title = "Individuos según zona de residencia")
+```
+
+# Interpretación y conclusiones
+
+* **Eje 1 (accesibilidad al campus).** Contribuyen más Este (17.3 %), t30m (16.8 %), Activo
+  (11.8 %), Alto (9.3 %), t90M (8.1 %), Metro (7.1 %) y Norte (6.7 %). Opone a los estudiantes de
+  **Lima Este, que llegan en menos de 30 min, a pie/bici o en auto y de NSE alto**, con los de
+  **Lima Norte y Sur, de NSE bajo, que usan bus o Metropolitano y demoran más de una hora**.
+* **Eje 2 (auto y viajes intermedios).** Lo construyen Auto (22.8 %), t30a60 (12.4 %), Centro
+  (11.6 %) y t30m (10.4 %): separa a quienes van en auto desde Lima Centro (30–60 min) de los dos
+  extremos del eje 1. La forma de arco del plano es el **efecto Guttman**.
+* **Perfiles:** (a) *cercanos*: Este – t30m – Activo/Auto – Alto; (b) *intermedios*: Centro –
+  t30a60/t60a90 – Medio; (c) *lejanos*: Norte/Sur – Bus/Metro – t60a90/t90M – Bajo.

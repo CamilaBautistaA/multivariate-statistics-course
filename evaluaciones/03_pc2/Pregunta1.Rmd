@@ -1,0 +1,697 @@
+---
+title: "Análisis de Correspondencia Simple"
+subtitle: "Distribución de familias de peces en los sistemas fluviales de la Amazonía"
+output:
+  prettydoc::html_pretty:
+    theme: architect
+    highlight: github
+    toc: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+library(dplyr)
+library(knitr)
+library(kableExtra)
+library(tidyr)
+library(tibble)
+library(FactoMineR)
+library(factoextra)
+library(ggplot2)
+library(MetBrewer)
+library(plotly)
+library(htmltools)
+```
+
+```{css CSS, echo=FALSE}
+body {
+  font-size: 16px;
+  line-height: 1.65;
+}
+
+h1 {
+  color: #f3f8fc;
+  border-bottom: 2px solid #000000;
+  padding-bottom: 6px;
+  margin-top: 40px;
+}
+
+h2 {
+  color: #71911a;
+}
+
+blockquote {
+  border-left: 5px solid #005f40;
+  background: #f3f8fc;
+  font-size: 18px;
+  padding: 12px 18px;
+}
+
+pre {
+  border-radius: 8px;
+}
+
+.list-group-item.active,
+.list-group-item.active:hover {
+  background-color: #adae37;
+  border-color: #adae37;
+}
+
+.nav-tabs > li > a {
+  color: #066793;
+}
+
+.nav-tabs > li > a:hover {
+  color: #529a6f;
+  border-color: #ddd #ddd #eee;
+}
+
+.nav-tabs > li.active > a,
+.nav-tabs > li.active > a:focus,
+.nav-tabs > li.active > a:hover {
+  color: #005f40;
+  font-weight: bold;
+}
+
+a {
+  color: #066793;
+}
+
+a:hover {
+  color: #529a6f;
+}
+
+.inner {
+  max-width: 1150px !important;
+  width: 90%;
+}
+
+#main-content {
+  width: 100% !important;
+  background-color: #ffffff;
+  padding: 40px 60px;
+  border-radius: 8px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05);
+  box-sizing: border-box;
+}
+
+header {
+  background:
+    linear-gradient(
+      rgba(0, 0, 0, 0.45),
+      rgba(0, 0, 0, 0.45)
+    ),
+    url("https://exploorperu.com/wp-content/uploads/2023/02/The-Great-Amazon-River-A-Journey-Through-the-Heart-of-Perus-Rainforest-exploorperu-blog.png")
+    center / cover no-repeat !important;
+
+  padding-top: 70px;
+  padding-bottom: 70px;
+}
+
+header .inner .subtitle {
+  color: #ffffff;
+}
+
+table thead th {
+  background-color: #005f40 !important;
+  color: #ffffff !important;
+}
+
+table tbody td, table tbody th {
+  color: #333333 !important;
+}
+
+dialog {
+  width: 95vw;
+  max-width: 95vw;
+  max-height: 92vh;
+  padding: 16px;
+  border: none;
+  border-radius: 8px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.4);
+}
+dialog::backdrop {
+  background: rgba(0,0,0,0.6);
+}
+.btn-tabla {
+  background: #00623f;      /* verde de tu tabla */
+  color: #fff;
+  border: none;
+  padding: 8px 16px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 1em;
+}
+.btn-tabla:hover { background: #00492f; }
+.formula-box { background:#eaf0e9; border-left:4px solid #005f40; border-radius:8px; padding:6px 16px; margin:12px 0; }
+.cards { display:flex; gap:16px; margin:12px 0; flex-wrap:wrap; }
+.card { flex:1 1 280px; background:#fdfcfa; border:1px solid #ddd; border-radius:14px; padding:14px 18px; }
+.card b { color:#005f40; font-size:.8em; letter-spacing:.05em; }
+.card p { margin:8px 0 0; }
+.nota { background:#f3efe9; border-left:4px solid #c0583b; padding:10px 14px; margin:12px 0; font-size:.95em; }
+
+```
+
+
+
+# Introducción y Preparación de los Datos
+
+## Contexto y Objetivo
+
+<div style="display: flex; gap: 20px; align-items: center; margin-bottom: 20px;">
+<div style="flex: 2;">
+
+La Amazonía es la cuenca con mayor riqueza de peces de agua dulce del planeta: cubre más de 6 millones de km² y alberga cerca del 15% de las especies de peces de agua dulce del mundo (Jézéquel et al., 2020). Sin embargo, el conocimiento sobre cómo se distribuyen estas especies dentro de la cuenca aún es incompleto, lo que dificulta entender su diversidad y definir prioridades de conservación frente a amenazas como la deforestación, la minería y la construcción de represas.
+Con este motivo, el presente informe analiza la base de datos AmazonFish (Jézéquel et al., 2022), que reúne registros de distribución de peces de agua dulce de toda la cuenca amazónica organizados por subcuencas. Se trabajó con las especies nativas de registro validado, agrupadas por familia y por sistema fluvial, y se aplicó un análisis de correspondencias simple con el fin de explorar si los grandes ríos difieren en su composición de familias y qué familias caracterizan a cada uno.
+
+> **Objetivo:** Explorar si los grandes sistemas fluviales de la Amazonía difieren en su composición de familias de peces e identificar qué familias caracterizan a cada uno.
+  
+</div>
+<div style="flex: 1; text-align: center;">
+
+![](https://raw.githubusercontent.com/CafinHarly/Materials/refs/heads/main/carachama.jpg){width=100%}
+
+</div>
+</div>
+
+## Datos y procesamiento
+
+
+Para un análisis más claro se realizaron las siguientes modificaciones:
+
+- **Selección de especies:** se conservaron solo las especies nativas con registro validado, y se excluyeron los registros exóticos, marinos y por verificar. De 48,104 registros originales quedaron 44,823.
+- **Exclusión de subcuencas poco muestreadas:** se retiraron las subcuencas con menos de 20 especies registradas (Apurimac1, Apurimac2, Aripuana, Bacaja, Mantaro, Marié, Nhamunda, Pampas y Xingu5), porque su bajo número de registros distorsiona el análisis.
+- **Exclusión de especies raras:** se retiraron las especies presentes en una sola subcuenca.
+- **Agrupación por sistema fluvial:** las subcuencas se agruparon según el sistema fluvial al que pertenecen.
+- **Construcción de la tabla de contingencia:** se contó el número de especies distintas de cada familia en cada sistema fluvial. Se descartaron las familias con menos de 5 especies en total.
+
+Como resultado se obtuvo una tabla de 53 familias × 24 sistemas fluviales.
+
+# Tablas de contingencia
+
+## Frecuencias
+
+A continuación se presenta la tabla de frecuencias de las siguientes variables:
+
+- **Familias de peces:** (filas) 53 familias de peces de agua dulce de la Amazonía.
+- **Sistemas fluviales:** (columnas) 24 grandes unidades hidrográficas de la cuenca, como el Madeira, el Marañón, el Napo o el Negro.
+
+Cada celda indica el número de especies de una familia registradas en un sistema fluvial. Los totales de fila suman las presencias de la familia en los sistemas fluviales (una especie presente en varios ríos se cuenta una vez en cada uno), y los totales de columna indican cuántas especies tiene cada sistema fluvial.
+
+```{r echo=FALSE}
+mat <- read.csv("https://raw.githubusercontent.com/CafinHarly/Materials/refs/heads/main/matriz_familias_tributarios.csv",
+                row.names = 1,         
+                check.names = FALSE)   
+mat <- as.matrix(mat)
+colnames(mat)[colnames(mat) == "Marañon"] <- "Marañón"
+tabla <- addmargins(as.table(mat))
+dimnames(tabla)[[1]][nrow(tabla)] <- "Total"
+dimnames(tabla)[[2]][ncol(tabla)] <- "Total"
+```
+
+```{r, echo=FALSE, results='asis'}
+hacer_tabla <- function(alto) {
+  kable(tabla, align = "r",
+        caption = "Familias de peces × sistema fluvial (nº de especies)") %>%
+    kable_styling(bootstrap_options = c("striped", "hover"),
+                  full_width = FALSE, fixed_thead = TRUE) %>%
+    row_spec(nrow(tabla), bold = TRUE) %>%
+    column_spec(ncol(tabla) + 1, bold = TRUE) %>%
+    scroll_box(width = "100%", height = alto)
+}
+
+cat(as.character(hacer_tabla("450px")))
+
+cat('<p style="text-align:right; margin-top:10px;">
+      <button class="btn-tabla" onclick="document.getElementById(\'dlgTabla\').showModal()">
+      Ampliar tabla</button></p>')
+
+cat('<dialog id="dlgTabla">
+      <form method="dialog" style="text-align:right; margin-bottom:8px;">
+        <button class="btn-tabla">Cerrar ✕</button>
+      </form>')
+cat(as.character(hacer_tabla("70vh")))
+cat('</dialog>')
+```
+
+## Perfiles
+
+Los **perfiles fila** muestran, para cada familia, cómo se reparte su número de especies entre los sistemas fluviales: cada fila suma 1. La columna **Masa** es el peso de la familia (su total sobre el total general) y la fila **Perfil promedio** es la distribución de referencia, es decir, la proporción de especies de cada sistema fluvial sobre el total. El análisis de correspondencias compara cada perfil con este promedio.
+
+```{r, echo=FALSE, results='asis'}
+n_total <- sum(mat)
+perf <- prop.table(mat, margin = 1)          # perfiles fila (cada fila suma 1)
+masa <- rowSums(mat) / n_total               # masa de cada familia
+prom <- colSums(mat) / n_total               # perfil promedio (masas de columna)
+
+tab_num <- rbind(perf, "Perfil promedio" = prom)
+tab_num <- cbind(tab_num, "Masa" = c(masa, 1))
+
+tab_txt <- apply(tab_num, 2, function(x) sprintf("%.3f", x))
+rownames(tab_txt) <- rownames(tab_num)
+
+hacer_perfiles <- function(alto) {
+  kable(tab_txt, align = "r",
+        caption = "Perfiles fila: proporción de las especies de cada familia en cada sistema fluvial") %>%
+    kable_styling(bootstrap_options = c("striped", "hover"),
+                  full_width = FALSE, fixed_thead = TRUE) %>%
+    row_spec(nrow(tab_txt), bold = TRUE) %>%
+    column_spec(ncol(tab_txt) + 1, bold = TRUE) %>%
+    scroll_box(width = "100%", height = alto)
+}
+
+cat(as.character(hacer_perfiles("450px")))
+
+cat('<p style="text-align:right; margin-top:10px;"><button class="btn-tabla" onclick="document.getElementById(\'dlgPerfiles\').showModal()">Ampliar tabla</button></p>')
+cat('<dialog id="dlgPerfiles"><form method="dialog" style="text-align:right; margin-bottom:8px;"><button class="btn-tabla">Cerrar ✕</button></form>')
+cat(as.character(hacer_perfiles("70vh")))
+cat('</dialog>')
+```
+
+## Prueba de independencia
+
+<div class="formula-box">
+
+$$\chi^2 = \sum_{i,j} \frac{(n_{ij} - E_{ij})^2}{E_{ij}}, \qquad E_{ij} = \frac{n_{i\cdot}\, n_{\cdot j}}{n}$$
+
+</div>
+
+Hipótesis: **H₀**: la distribución de familias es independiente del sistema fluvial; **H₁**: existe asociación.
+
+```{r chisq, echo=FALSE, results='asis'}
+ct_asin  <- chisq.test(mat)
+set.seed(123)
+ct_mc    <- chisq.test(mat, simulate.p.value = TRUE, B = 10000)
+esp      <- ct_asin$expected
+pct_5    <- mean(esp >= 5) * 100
+n_menor1 <- sum(esp < 1)
+n_tot    <- sum(mat)
+
+cat(sprintf(
+'<div class="cards"><div class="card"><b>DECISIÓN</b><p>χ² = %.1f; gl = %d; n = %s.<br>p (Monte Carlo) = %s. Se rechaza H₀ con α = 0.05 (definido antes del análisis).</p></div><div class="card"><b>FRECUENCIAS PEQUEÑAS</b><p>Esperadas ≥ 5: %.1f %% de las celdas (mínimo exigido: 80 %%). Celdas con esperada &lt; 1: %d. La regla orientativa no se cumple, así que el p-valor asintótico es solo referencial y se usa Monte Carlo.</p></div></div>',
+  ct_asin$statistic, ct_asin$parameter, format(n_tot, big.mark = ","),
+  format.pval(ct_mc$p.value, digits = 3), pct_5, n_menor1))
+
+cat('<div class="nota">La significación depende de n. Con 15 731 presencias casi cualquier desviación resulta significativa; por eso el mapa y la inercia (φ² = χ²/n = 0.0932) describen la estructura, no solo deciden.</div>')
+```
+
+# Inercia y Dimensiones
+ 
+## Inercia Total
+
+En el análisis de correspondencias (Greenacre, 2017), la inercia mide cuánto se alejan, en conjunto, los perfiles de las filas de su perfil promedio (el centroide). Cada fila aporta su masa (su peso relativo) multiplicada por el cuadrado de su distancia $\chi^2$ al centroide, y la suma de todas las filas es la inercia total:
+
+$$\phi^2 = \frac{\chi^2}{n}$$
+
+
+Una inercia total baja indica que los perfiles se parecen al promedio, es decir, que las familias se reparten de forma similar entre los sistemas fluviales. Una inercia alta indica diferencias marcadas. Además, la inercia se descompone en dimensiones: la primera retiene la mayor parte, la segunda la siguiente, y así sucesivamente.
+
+```{r, echo=FALSE, results='asis'}
+P  <- mat / sum(mat)
+r  <- rowSums(P)                         # masas de fila
+cm <- colSums(P)                         # masas de columna
+E  <- outer(r, cm)                       # proporciones esperadas
+inercia_fam <- rowSums((P - E)^2 / E)    # inercia de cada familia
+
+tab_in <- data.frame(Familia = rownames(mat), Masa = r, Inercia = inercia_fam,
+                     Pct = 100 * inercia_fam / sum(inercia_fam))
+tab_in <- tab_in[order(-tab_in$Inercia), ]
+
+top   <- head(tab_in, 10)
+resto <- tab_in[-(1:10), ]
+fila_resto <- data.frame(Familia = paste0("Otras ", nrow(resto), " familias"),
+                         Masa = sum(resto$Masa), Inercia = sum(resto$Inercia),
+                         Pct = sum(resto$Pct))
+fila_total <- data.frame(Familia = "Total", Masa = sum(tab_in$Masa),
+                         Inercia = sum(tab_in$Inercia), Pct = 100)
+
+tab_fin <- rbind(top, fila_resto, fila_total)
+tab_fin$Masa    <- sprintf("%.3f", tab_fin$Masa)
+tab_fin$Inercia <- sprintf("%.4f", tab_fin$Inercia)
+tab_fin$Pct     <- sprintf("%.2f%%", tab_fin$Pct)
+names(tab_fin)  <- c("Familia", "Masa", "Inercia", "% de la inercia")
+
+cat(as.character(
+  kable(tab_fin, row.names = FALSE, align = c("l", "r", "r", "r"),
+        caption = "Familias con mayor inercia") %>%
+    kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE) %>%
+    row_spec(nrow(tab_fin), bold = TRUE)
+))
+```
+
+La inercia total es de 0.0932, un valor bajo, por lo que los perfiles de las familias no se alejan mucho del perfil promedio: la composición de familias es relativamente parecida entre los sistemas fluviales. Las dos primeras dimensiones concentran el 53.74% de la inercia (37.36% y 16.38%), por lo que el plano factorial recoge algo más de la mitad de la variación. 
+
+Las diez familias con mayor inercia explican cerca del 46% del total. Destaca Astroblepidae, que aporta el 9.38% a pesar de tener una masa muy pequeña (0.002): su perfil se aleja mucho del promedio porque sus especies se concentran sobre todo en el Marañón, el Ucayali y el Napo. Le siguen Callichthyidae (6.06%) y Characidae (5.39%). En el caso de Characidae, la contribución proviene sobre todo de su gran masa (0.192) y no de un perfil muy distinto, ya que es la familia con más especies de la cuenca.
+
+## Selección de los Ejes 
+
+```{r, echo=FALSE, fig.width=8, fig.height=4.5}
+
+res     <- CA(mat, ncp = min(dim(mat)) - 1, graph = FALSE)    
+
+pal <- met.brewer("Johnson")                # "#a00e00" "#d04e00" "#f6c200" "#0086a8" "#132b69"
+
+eig <- as.data.frame(res$eig)
+names(eig) <- c("valor", "pct", "acum")
+eig$dim <- factor(seq_len(nrow(eig)))
+
+d <- head(eig, 10)                          # primeras 10 dimensiones
+d$plano <- as.integer(d$dim) <= 2           # dimensiones del plano principal
+
+ggplot(d, aes(dim, pct, fill = plano)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = sprintf("%.2f%%", pct)), vjust = -0.5, size = 3.4, color = "#333333") +
+  scale_fill_manual(values = c("TRUE"  = pal[3],
+                               "FALSE" = grDevices::adjustcolor(pal[3], alpha.f = 0.4)),
+                    guide = "none") +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+  labs(title = "Inercia explicada por dimensión",
+       subtitle = sprintf("Las dos primeras dimensiones acumulan %.2f%% de la inercia total (%.4f)",
+                          eig$acum[2], sum(eig$valor)),
+       x = "Dimensión", y = "Inercia explicada (%)") +
+  theme_minimal(base_size = 13) +
+  theme(panel.grid.major.x = element_blank(),
+        plot.title = element_text(face = "bold"))
+```
+
+El análisis de correspondencias resume la información de la tabla en dimensiones (ejes). Cada barra indica qué porcentaje de la variación total (la inercia) explica cada dimensión.
+
+La primera dimensión explica el 37.36% de la inercia y la segunda el 16.38%, de modo que juntas recogen el 53.74%, algo más de la mitad de la información. A partir de la tercera dimensión, cada una aporta menos del 8% y las barras se vuelven cada vez más pequeñas.
+
+Por eso se trabaja con las dos primeras dimensiones (en amarillo intenso): son las que concentran la estructura principal de los datos y permiten representarla en un plano de dos ejes. El resto de la información (cerca del 46%) queda repartido en muchas dimensiones menores que no se interpretan.
+
+# Diagnóstico de la representación
+
+## Familias de peces
+
+```{r, echo=FALSE, results='asis'}
+tabla_ctr <- function(obj, masas, titulo) {
+  umbral <- 100 / nrow(obj$contrib)          # contribución promedio esperada
+  n <- nrow(obj$contrib)
+
+  d <- data.frame(
+    Categoría = rownames(obj$contrib),
+    `Masa %`  = sprintf("%.2f", 100 * masas),
+    `CTR1 %`  = sprintf("%.2f", obj$contrib[, 1]),
+    `CTR2 %`  = sprintf("%.2f", obj$contrib[, 2]),
+    `cos²1 %` = sprintf("%.2f", 100 * obj$cos2[, 1]),
+    `cos²2 %` = sprintf("%.2f", 100 * obj$cos2[, 2]),
+    `Plano %` = sprintf("%.2f", 100 * (obj$cos2[, 1] + obj$cos2[, 2])),
+    check.names = FALSE, stringsAsFactors = FALSE)
+
+  total <- data.frame(
+    Categoría = "Σ CTR / %", `Masa %` = "100.00",
+    `CTR1 %` = sprintf("%.2f", sum(obj$contrib[, 1])),
+    `CTR2 %` = sprintf("%.2f", sum(obj$contrib[, 2])),
+    `cos²1 %` = "—", `cos²2 %` = "—", `Plano %` = "—",
+    check.names = FALSE, stringsAsFactors = FALSE)
+
+  d <- rbind(d, total)
+
+  # resaltado: True si la categoría supera la contribución promedio (la fila Total queda en FALSE)
+  alto1 <- c(obj$contrib[, 1] > umbral, FALSE)
+  alto2 <- c(obj$contrib[, 2] > umbral, FALSE)
+
+  cat(as.character(
+    kable(d, row.names = FALSE, align = c("l", rep("r", 6)), caption = titulo) %>%
+      kable_styling(bootstrap_options = c("striped", "hover"),
+                    full_width = FALSE, fixed_thead = TRUE) %>%
+      column_spec(3, bold = alto1, color = ifelse(alto1, "#005f40", "#333333")) %>%
+      column_spec(4, bold = alto2, color = ifelse(alto2, "#005f40", "#333333")) %>%
+      row_spec(nrow(d), bold = TRUE) %>%
+      scroll_box(width = "100%", height = "450px")
+  ))
+}
+
+masa_fil <- as.numeric(rowSums(mat) / sum(mat))
+masa_col <- as.numeric(colSums(mat) / sum(mat))
+
+tabla_ctr(res$row, masa_fil, "Contribuciones y calidad de representación: familias")
+
+
+```
+
+**Familias que definen el eje 1.** Astroblepidae es la que más contribuye a la primera dimensión (CTR1 = 15.49%), a pesar de tener una masa muy pequeña (0.20%). Además está bien representada en ese eje ($\cos^2_1$ = 61.69%), por lo que su posición en el biplot es confiable. Otras familias con contribución por encima del promedio en el eje 1 son Bryconidae (2.28%) y Auchenipteridae (1.99%), ambas con una calidad de representación aceptable en el plano (59.96% y 58.73%).
+
+**Familias que definen el eje 2.** Apteronotidae destaca en la segunda dimensión (CTR2 = 15.94%) y está muy bien representada en ella ($\cos^2_2$ = 66.09%), y Aspredinidae también supera el promedio (2.26%), aunque con una representación más moderada (Plano = 41.58%).
+
+**Familias poco informativas en el plano.** Arapaimidae (Plano = 32.92%), Batrachoididae (11.48%) y Belonidae (12.16%) tienen una contribución baja y una calidad de representación muy pobre en las dos primeras dimensiones. Su posición en el biplot no debe interpretarse, ya que la mayor parte de su variación queda en dimensiones posteriores.
+
+## Sistemas fluviales
+
+```{r, echo=FALSE, results='asis'}
+cat("<h3>Sistemas fluviales</h3>")
+tabla_ctr(res$col, masa_col, "Contribuciones y calidad de representación: sistemas fluviales")
+```
+
+**Ríos que definen el eje 1.** El Marañón es, con diferencia, el que más contribuye a la primera dimensión (CTR1 = 27.49%) y está muy bien representado en ese eje ($\cos^2_1$ = 79.96%). Le siguen Trombetas (12.60%), Ucayali (12.36%), Napo (9.40%), Uatumã (8.24%), Nhamundá (5.80%), Jutaí (4.83%) y Madeira (4.68%), que también superan el promedio. Los siete primeros acumulan cerca del 80% de la contribución al eje, por lo que son los que realmente lo definen.
+
+**Ríos que definen el eje 2.** Jutaí (CTR2 = 14.65%), Curuá (11.88%), Nhamundá (10.70%) y Paru (10.45%) son los que más aportan a la segunda dimensión, seguidos de Tapajós (8.21%), Tefé (8.10%), Curuá-una (5.32%), Javari (5.21%), Juruá (5.04%) y Uatumã (4.89%). Jutaí y Nhamundá contribuyen a ambos ejes.
+
+**Calidad de representación.** Los ríos mejor representados en el plano son Marañón (80.50%), Ucayali (75.75%), Jutaí (70.56%), Napo (68.73%), Trombetas (65.64%), Uatumã (65.05%), Tefé (61.39%) y Nhamundá (60.85%). Su posición en el biplot es confiable.
+
+**Ríos poco representados.** Negro (1.18%), Japurá (7.03%), Putumayo (7.37%), Coari (16.82%), Solimões (20.05%), Xingu (28.20%) y Purus (29.21%) quedan mal representados en el plano, y su contribución a ambos ejes es baja. Su posición no debe interpretarse a partir del biplot, aunque algunos tengan una masa alta, como el Negro (7.68%) o el Solimões (7.24%).
+
+## Gráfico de contribuciones
+
+```{r, echo=FALSE, fig.width=9, fig.height=5}
+
+pal    <- met.brewer("Johnson")          # "#a00e00" "#d04e00" "#f6c200" "#0086a8" "#132b69"
+val    <- res$eig[1:2, 1]                # valores propios de las dimensiones 1 y 2
+umbral <- 100 / nrow(res$row$contrib)    # contribución promedio esperada
+
+d <- data.frame(
+  cat = rownames(res$row$contrib),
+  ctr = (val[1] * res$row$contrib[, 1] + val[2] * res$row$contrib[, 2]) / sum(val))
+d <- d[order(-d$ctr), ][1:15, ]
+d$cat   <- factor(d$cat, levels = d$cat)   # conserva el orden de mayor a menor
+d$sobre <- d$ctr > umbral
+
+ggplot(d, aes(cat, ctr, fill = sobre)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = sprintf("%.1f", ctr)), vjust = -0.4, size = 3.2, color = "#333333") +
+  geom_hline(yintercept = umbral, linetype = "dashed", color = pal[2], linewidth = 0.7) +
+  annotate("text", x = Inf, y = umbral, label = sprintf("Promedio: %.2f%%", umbral),
+           hjust = 1.05, vjust = -0.6, size = 3.3, color = pal[2]) +
+  scale_fill_manual(values = c("TRUE"  = pal[4],
+                               "FALSE" = grDevices::adjustcolor(pal[4], alpha.f = 0.4)),
+                    guide = "none") +
+  labs(title = "Contribución de las familias a las dimensiones 1 y 2",
+       x = NULL, y = "Contribución (%)",subtitle = sprintf("La línea punteada indica la contribución promedio esperada (%.2f%%)", umbral)) +
+  theme_minimal(base_size = 13) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        panel.grid.major.x = element_blank(),
+        plot.title = element_text(face = "bold"))
+```
+
+Las 15 familias con mayor aporte superan la contribución promedio esperada (1.89%), pero la contribución se concentra en pocas: Astroblepidae (10.9%), Callichthyidae (8.3%), Characidae (8.0%), Loricariidae (7.0%) y Serrasalmidae (6.9%) suman cerca del 41% de la contribución a las dos primeras dimensiones. Con Apteronotidae (5.1%) y Doradidae (4.6%) se supera la mitad (alrededor del 51%). Estas siete familias son las que más pesan en la construcción del plano factorial, mientras que el resto aporta de forma más pareja y modesta, entre 2.3% y 3.3%.
+
+```{r, echo=FALSE, fig.width=9, fig.height=5}
+pal    <- met.brewer("Johnson")
+val    <- res$eig[1:2, 1]
+umbral <- 100 / nrow(res$col$contrib)
+
+d <- data.frame(
+  cat = rownames(res$col$contrib),
+  ctr = (val[1] * res$col$contrib[, 1] + val[2] * res$col$contrib[, 2]) / sum(val))
+d <- d[order(-d$ctr), ][1:15, ]
+d$cat   <- factor(d$cat, levels = d$cat)
+d$sobre <- d$ctr > umbral
+
+ggplot(d, aes(cat, ctr, fill = sobre)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = sprintf("%.1f", ctr)), vjust = -0.4, size = 3.2, color = "#333333") +
+  geom_hline(yintercept = umbral, linetype = "dashed", color = pal[5], linewidth = 0.7) +
+  annotate("text", x = Inf, y = umbral, label = sprintf("Promedio: %.2f%%", umbral),
+           hjust = 1.05, vjust = -0.6, size = 3.3, color = pal[5]) +
+  scale_fill_manual(values = c("TRUE"  = pal[1],
+                               "FALSE" = grDevices::adjustcolor(pal[1], alpha.f = 0.4)),
+                    guide = "none") +
+  labs(title = "Contribución de los sistemas fluviales a las dimensiones 1 y 2",
+       x = NULL, y = "Contribución (%)",subtitle = sprintf("La línea punteada indica la contribución promedio esperada (%.2f%%)", umbral)) +
+  theme_minimal(base_size = 13) +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1),
+        panel.grid.major.x = element_blank(),
+        plot.title = element_text(face = "bold"))
+```
+
+El Marañón es, con diferencia, el sistema fluvial que más contribuye a las dos primeras dimensiones (19.2%), más del doble que cualquier otro río. Le siguen Trombetas (9.1%), Ucayali (9.0%), Jutaí (7.8%), Nhamundá (7.3%), Uatumã (7.2%) y Napo (6.9%), y entre estos siete ríos suman cerca de dos tercios (alrededor del 66%) de la contribución. El Madeira (4.2%) se ubica prácticamente sobre el promedio esperado (4.17%), y el resto de los ríos (Tefé, Curuá, Paru, Curuá-una, Tapajós, Amazonas y Jari) queda por debajo, por lo que aportan poco a la construcción del plano factorial.
+
+# Interpretación de Resultados
+
+## Biplot Interactivo
+
+```{r, echo=FALSE, message=FALSE, warning=FALSE}
+pal     <- met.brewer("Johnson")   
+col_fil <- pal[4]                  
+col_col <- pal[1]                 
+umbral_plano <- 50    # % mínimo de calidad de representación (cos²1 + cos²2) para resaltar
+
+val <- res$eig[1:2, 1]             # valores propios de las dimensiones 1 y 2
+pct <- res$eig[1:2, 2]             # % de inercia de las dimensiones 1 y 2
+
+prep <- function(obj, tipo) {
+  ctr_plano <- (val[1] * obj$contrib[, 1] + val[2] * obj$contrib[, 2]) / sum(val)
+  plano     <- 100 * (obj$cos2[, 1] + obj$cos2[, 2])
+  d <- data.frame(
+    nom   = rownames(obj$coord),
+    x     = obj$coord[, 1],
+    y     = obj$coord[, 2],
+    ctr1  = obj$contrib[, 1],
+    ctr2  = obj$contrib[, 2],
+    cos1  = 100 * obj$cos2[, 1],
+    cos2  = 100 * obj$cos2[, 2],
+    plano = plano,
+    bien  = plano >= umbral_plano,
+    tam   = 8 + 1.2 * ctr_plano,                      # tamaño según contribución al plano
+    op    = ifelse(plano >= umbral_plano, 0.95, 0.25), # atenúa las mal representadas
+    stringsAsFactors = FALSE, row.names = NULL)
+  d$hover <- sprintf(
+    "<b>%s</b> (%s)<br>CTR1: %.2f%% | CTR2: %.2f%%<br>cos²1: %.2f%% | cos²2: %.2f%%<br>Plano: %.2f%%",
+    d$nom, tipo, d$ctr1, d$ctr2, d$cos1, d$cos2, d$plano)
+  d
+}
+
+df_fil <- prep(res$row, "familia")
+df_col <- prep(res$col, "sistema fluvial")
+
+crear_biplot <- function(alto) {
+  plot_ly(height = alto) %>%
+    add_trace(data = df_fil, x = ~x, y = ~y, type = "scatter", mode = "markers+text",
+              name = "Familias", text = ~ifelse(bien, nom, ""), textposition = "top center",
+              textfont = list(color = col_fil, size = 12),
+              hovertext = ~hover, hoverinfo = "text",
+              marker = list(symbol = "circle", color = col_fil, size = ~tam, opacity = ~op,
+                            line = list(color = "#ffffff", width = 1))) %>%
+    add_trace(data = df_col, x = ~x, y = ~y, type = "scatter", mode = "markers+text",
+              name = "Sistemas fluviales", text = ~ifelse(bien, nom, ""), textposition = "top center",
+              textfont = list(color = col_col, size = 12),
+              hovertext = ~hover, hoverinfo = "text",
+              marker = list(symbol = "diamond", color = col_col, size = ~tam, opacity = ~op,
+                            line = list(color = "#ffffff", width = 1))) %>%
+    layout(
+      xaxis = list(title = sprintf("Dimensión 1 (%.2f%%)", pct[1]),
+                   zeroline = TRUE, zerolinecolor = "#888888", zerolinewidth = 1,
+                   gridcolor = "#eeeeee"),
+      yaxis = list(title = sprintf("Dimensión 2 (%.2f%%)", pct[2]),
+                   zeroline = TRUE, zerolinecolor = "#888888", zerolinewidth = 1,
+                   gridcolor = "#eeeeee", scaleanchor = "x", scaleratio = 1),
+      legend = list(orientation = "h", x = 0.5, xanchor = "center", y = -0.15),
+      plot_bgcolor = "#ffffff") %>%
+    config(displaylogo = FALSE, responsive = TRUE)
+}
+
+tagList(
+  tags$p(tags$small(sprintf(
+    "Se resaltan (etiqueta y opacidad completa) las categorías con calidad de representación en el plano ≥ %d%%. El tamaño del punto indica su contribución al plano; pasa el cursor para ver los detalles.",
+    umbral_plano))),
+  crear_biplot(520),
+  tags$p(style = "text-align:right; margin-top:10px;",
+    tags$button(class = "btn-tabla",
+      onclick = "document.getElementById('dlgBiplot').showModal(); setTimeout(function(){window.dispatchEvent(new Event('resize'));}, 80);",
+      "Ampliar biplot")),
+  tags$dialog(id = "dlgBiplot",
+    tags$form(method = "dialog", style = "text-align:right; margin-bottom:8px;",
+              tags$button(class = "btn-tabla", "Cerrar ✕")),
+    crear_biplot(680))
+)
+```
+
+## Interpretación de los ejes
+
+**Dimensión 1 (37.36%)**
+
+> Separa dos grupos de ríos. A la izquierda se ubican el Marañón (el punto más grande, y el que más contribuye al eje), el Ucayali y el Napo, junto a las familias Astroblepidae, Callichthyidae, Bryconidae y Loricariidae. A la derecha se ubican Trombetas, Uatumã y Nhamundá, junto a Serrasalmidae, Hemiodontidae, Sciaenidae y Eleotridae. El Madeira queda cerca del centro, ligeramente hacia la izquierda, próximo a Characidae y Loricariidae. El eje parece contrastar los ríos de nacientes andinas del oeste de la cuenca con los ríos de tierras bajas y del Escudo Guayanés.
+
+**Dimensión 2 (16.38%)** 
+
+> Separa, dentro del lado derecho, a Nhamundá y Uatumã (parte superior, junto a Iguanodectidae y Eleotridae) de Jutaí y Tefé (parte inferior, junto a Apteronotidae, Doradidae, Pimelodidae, Sternopygidae y Pristigasteridae). Este eje distingue grupos de ríos y de familias que comparten el mismo lado del eje 1 pero con perfiles distintos.
+
+**Ríos que no se interpretan**
+
+> Los rombos atenuados (por ejemplo, los dos de la parte superior, que corresponden a Curuá y Paru) tienen una calidad de representación menor a 50% en el plano, por lo que su posición no debe interpretarse. Lo mismo ocurre con los ríos agrupados cerca del centro.
+
+## Valores Atípicos y robustez
+
+Astroblepidae se comporta como un valor atípico en el eje 1, ya que, con una masa muy baja (0.20%), aporta el 15.49% de la contribución a esa dimensión. Para evaluar su influencia se repitió el análisis excluyéndola: la inercia explicada por las dos primeras dimensiones se mantuvo prácticamente igual (53.68% frente a 53.74%) y los ríos que definen el eje 1 fueron los mismos, por lo que la estructura encontrada no depende de esta familia.
+
+```{r, echo=FALSE, results='asis'}
+# AC sin Astroblepidae (fila suplementaria: no influye en los ejes)
+res_sin <- CA(mat, ncp = min(dim(mat)) - 1,
+              row.sup = which(rownames(mat) == "Astroblepidae"), graph = FALSE)
+
+top_rios <- function(r, k = 5) {
+  ctr1 <- sort(r$col$contrib[, 1], decreasing = TRUE)
+  paste(names(ctr1)[1:k], collapse = ", ")
+}
+ctr_mar <- function(r) r$col$contrib[grep("^Mara", rownames(r$col$contrib)), 1]
+
+tab_atip <- data.frame(
+  Indicador = c("Inercia total",
+                "Dimensión 1 (%)",
+                "Dimensión 2 (%)",
+                "Acumulado dimensiones 1 y 2 (%)",
+                "CTR1 del Marañón (%)",
+                "Ríos con mayor contribución al eje 1"),
+  `Con Astroblepidae` = c(sprintf("%.4f", sum(res$eig[, 1])),
+                          sprintf("%.2f", res$eig[1, 2]),
+                          sprintf("%.2f", res$eig[2, 2]),
+                          sprintf("%.2f", res$eig[2, 3]),
+                          sprintf("%.2f", ctr_mar(res)),
+                          top_rios(res)),
+  `Sin Astroblepidae` = c(sprintf("%.4f", sum(res_sin$eig[, 1])),
+                          sprintf("%.2f", res_sin$eig[1, 2]),
+                          sprintf("%.2f", res_sin$eig[2, 2]),
+                          sprintf("%.2f", res_sin$eig[2, 3]),
+                          sprintf("%.2f", ctr_mar(res_sin)),
+                          top_rios(res_sin)),
+  check.names = FALSE, stringsAsFactors = FALSE)
+
+cat(as.character(
+  kable(tab_atip, row.names = FALSE, align = c("l", "r", "r"),
+        caption = "Efecto de excluir Astroblepidae sobre el análisis") %>%
+    kable_styling(bootstrap_options = c("striped", "hover"), full_width = FALSE)
+))
+```
+
+# Conclusiones y limitaciones
+
+## Conclusiones
+
+1. **Composición parecida en términos generales.** La inercia total es baja (0.0932): la mayoría de las familias se distribuye entre los sistemas fluviales con perfiles cercanos al promedio. Las diferencias existen, pero se concentran en pocas familias y ríos.
+
+2. **Dos dimensiones resumen la estructura principal.** La dimensión 1 explica el 37.36% de la inercia y la dimensión 2 el 16.38%, en total 53.74%. Se interpretaron solo estas dos.
+
+3. **El eje 1 separa dos grupos de ríos.** Marañón, Ucayali y Napo, junto con Astroblepidae, Callichthyidae, Bryconidae y Loricariidae, quedan en un extremo. En el opuesto se ubican Trombetas, Uatumã y Nhamundá, junto con Serrasalmidae, Hemiodontidae, Sciaenidae y Eleotridae. Esto sugiere un contraste entre ríos con nacientes andinas del oeste y ríos de tierras bajas y del Escudo Guayanés.
+
+4. **El eje 2 distingue otros dos grupos.** Jutaí y Tefé se asocian a Apteronotidae, Doradidae, Pimelodidae, Sternopygidae y Pristigasteridae, mientras que Nhamundá y Uatumã se asocian a Iguanodectidae y Eleotridae.
+
+5. **El Marañón y Astroblepidae son las categorías más influyentes.** El Marañón aporta cerca del 19% de la contribución al plano, y Astroblepidae es la familia con mayor aporte (10.9%). De sus 27 especies nativas en la base, 23 (85%) tienen registros en el Marañón.
+
+6. **El resultado es robusto frente al valor atípico.** Al excluir Astroblepidae, las dos primeras dimensiones siguen acumulando 53.68% y los ríos que definen el eje 1 son los mismos.
+
+7. **Algunos ríos no pueden interpretarse en este plano.** Negro, Japurá, Putumayo, Solimões y Coari están mal representados (calidad de representación menor a 50%), por lo que su posición no debe leerse.
+
+## Limitaciones
+
+- La tabla cuenta **especies presentes** (riqueza), no abundancias, por lo que no se puede hablar de dominancia.
+- Los registros dependen del **esfuerzo de muestreo**: los ríos mejor estudiados pueden parecer más ricos.
+- El filtro de especies presentes en una sola subcuenca y de familias con menos de 5 especies **reduce la riqueza** de familias con especies de distribución restringida (por ejemplo, Astroblepidae pasó de 27 a 13 especies).
+- La prueba $\chi^2$ es solo referencial, porque una misma especie aparece en varios ríos y las observaciones no son independientes. El análisis es **descriptivo y exploratorio**.
+- Las dos dimensiones recogen algo más de la mitad de la inercia; el resto queda en dimensiones no interpretadas.
+- La lectura ecológica de los ejes es una **interpretación** a partir de la posición de los ríos, no un resultado del análisis.
+
+<div style="text-align: center;">
+
+![](https://raw.githubusercontent.com/CafinHarly/Materials/refs/heads/main/Astroblepidae.jpg){width=40%}
+
+</div>
+
+
+# Referencias
+
+Greenacre, M. (2017). *Correspondence analysis in practice* (3rd ed.). Chapman and Hall/CRC.
+
+Jézéquel, C., Tedesco, P. A., Bigorne, R., Maldonado-Ocampo, J. A., Ortega, H., Hidalgo, M., Martens, K., Torrente-Vilara, G., Zuanon, J., Acosta, A., Agudelo, E., Barrera Maure, S., Bastos, D. A., Bogotá Gregory, J., Cabeceira, F. G., Canto, A. L. C., Carvajal-Vallejos, F. M., Carvalho, L. N., Cella-Ribeiro, A., . . . Oberdorff, T. (2022). *A database of freshwater fish species of the Amazon Basin* (Version 3) [Data set]. figshare. https://figshare.com/articles/dataset/A_database_of_freshwater_fish_species_of_the_Amazon_Basin/9923762
+
+Jézéquel, C., Tedesco, P. A., Bigorne, R., Maldonado-Ocampo, J. A., Ortega, H., Hidalgo, M., Martens, K., Torrente-Vilara, G., Zuanon, J., Acosta, A., Agudelo, E., Barrera Maure, S., Bastos, D. A., Bogotá Gregory, J., Cabeceira, F. G., Canto, A. L. C., Carvajal-Vallejos, F. M., Carvalho, L. N., Cella-Ribeiro, A., . . . Oberdorff, T. (2020). A database of freshwater fish species of the Amazon Basin. *Scientific Data, 7*, Article 96. https://doi.org/10.1038/s41597-020-0436-4
