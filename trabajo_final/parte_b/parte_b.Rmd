@@ -1,125 +1,157 @@
 ---
-title: "Parte (b): Comparación de dos vectores de ubicación"
-subtitle: "Desempeño académico de mujeres y hombres en la UNALM, 2021-II a 2026-I"
+title: "Parte (b): Inferencias sobre dos vectores de medias"
+subtitle: "Prueba T² de Hotelling con muestras dependientes y PERMANOVA. Mujeres vs. hombres, UNALM 2021-II a 2026-I"
 output:
-  word_document:
-    toc: false
+  word_document: default
 lang: es
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
-library(dplyr); library(tidyr); library(ggplot2); library(vegan)
-library(mvnormtest); library(energy)
-set.seed(2026)
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE, comment = "##",
+                      fig.width = 7, fig.height = 3)
+```
+
+**Objetivo.** Verificar si el vector de desempeño académico de las mujeres es similar al de los hombres en la UNALM. El vector tiene tres variables medidas en cada especialidad y semestre: tasa de retiro de ciclo (%), porcentaje en situación académica irregular (observado, separado, suspendido o en prueba) y edad media.
+
+**Datos.** Módulo *Población Académica* del SIGU-UNALM (reportes.lamolina.edu.pe), fecha de corte 06/12/2026: 10 semestres × 12 especialidades × 2 sexos = 240 filas, que resumen 59,434 registros alumno-semestre. Cada especialidad-semestre aporta un dato de mujeres y otro de hombres, así que las **muestras son dependientes** (como el ejemplo de los dos modelos de calzado de clase).
+
+```{r librerias}
+library(tidyverse)
+library(reshape2)
+library(rstatix)
+library(ggpubr)
+library(ggthemes)
+library(mvnormtest)
+library(energy)
+library(vegan)
+```
+
+## 1. Importar los datos
+
+```{r datos}
 datos <- read.csv("datos_parte_b.csv", fileEncoding = "UTF-8") %>%
-  mutate(tasa_retiro = 100 * retirados / n,
+  mutate(tasa_retiro   = 100 * retirados / n,
          pct_irregular = 100 * irregulares / n,
-         edad_media = suma_edad / n_edad,
-         par = paste(ciclo, id_carrera, sep = "_"),
+         edad_media    = suma_edad / n_edad,
+         par  = factor(paste(ciclo, id_carrera, sep = "_")),
          sexo = factor(sexo, levels = c("F", "M"), labels = c("Mujeres", "Hombres")))
-vars <- c("tasa_retiro", "pct_irregular", "edad_media")
-etq  <- c("Tasa de retiro (%)", "Situación irregular (%)", "Edad media (años)")
-ancho <- datos %>% select(par, sexo, all_of(vars)) %>%
-  pivot_wider(names_from = sexo, values_from = all_of(vars))
-Xm <- as.matrix(ancho[, paste0(vars, "_Mujeres")]); Xh <- as.matrix(ancho[, paste0(vars, "_Hombres")])
-D <- Xm - Xh; colnames(D) <- vars; n <- nrow(D); p <- ncol(D)
-dbar <- colMeans(D); S <- cov(D)
-T2 <- c(n * t(dbar) %*% solve(S) %*% dbar); Fc <- (n - p) / (p * (n - 1)) * T2
-pF <- pf(Fc, p, n - p, lower.tail = FALSE)
-sw <- mshapiro.test(t(D)); en <- mvnorm.etest(D, R = 999)
-tcrit <- qt(1 - 0.05 / (2 * p), n - 1)
-Y <- scale(datos[, vars]); dY <- dist(Y)
-pm <- adonis2(dY ~ sexo, data = datos, permutations = how(nperm = 9999, blocks = datos$par))
-bd <- permutest(betadisper(dY, datos$sexo), permutations = 999)
-T2p <- replicate(9999, { Ds <- D * sample(c(-1, 1), n, TRUE); db <- colMeans(Ds); c(n * t(db) %*% solve(cov(Ds)) %*% db) })
-pperm <- (sum(T2p >= T2) + 1) / (9999 + 1)
-wil <- sapply(vars, function(v) wilcox.test(D[, v], exact = FALSE)$p.value)
-fp <- function(x) ifelse(x < 0.001, "< 0.001", paste("=", formatC(x, format = "f", digits = 3)))
+datos <- datos %>% arrange(sexo, par)
+head(datos[, c("semestre", "especialidad", "sexo", "tasa_retiro", "pct_irregular", "edad_media")])
+dim(datos)
 ```
 
-## b.1 Objetivo e hipótesis
+## 2. Análisis exploratorio
 
-Se evalúa si las alumnas y los alumnos de pregrado de la Universidad Nacional Agraria La Molina (UNALM) tienen el mismo vector medio de desempeño académico. El vector tiene tres componentes medidos en cada especialidad y semestre: la tasa de retiro de ciclo, el porcentaje de alumnos en situación académica irregular y la edad media.
-
-Como cada especialidad-semestre aporta una observación de mujeres y otra de hombres, las muestras son **pareadas**. Con **μ**~D~ = **μ**~M~ − **μ**~H~ (vector de diferencias medias mujeres − hombres), las hipótesis son:
-
-H~0~: **μ**~D~ = **0**    vs.    H~1~: **μ**~D~ ≠ **0**
-
-## b.2 Datos y variables
-
-Los datos provienen del módulo *Población Académica* del Sistema de Información para la Gestión Universitaria (SIGU) de la UNALM, de acceso público. Se descargaron con fecha de corte 06/12/2026 para los 10 semestres disponibles (2021-II a 2026-I) y las 12 especialidades de pregrado. En total abarcan `r format(sum(datos$n), big.mark = ",")` registros alumno-semestre, resumidos en `r nrow(datos)` filas (12 especialidades × 10 semestres × 2 sexos), es decir, `r n` pares.
-
-| Variable | Definición |
-|---|---|
-| Tasa de retiro (%) | Alumnos con retiro de ciclo (estado RCI) / alumnos registrados × 100 |
-| Situación irregular (%) | Alumnos en situación observado, separado, suspendido o en prueba / registrados × 100 |
-| Edad media (años) | Edad promedio al 31/12 del año; la categoría "35 años a más" se toma como 35 |
-
-## b.3 Análisis descriptivo
-
-```{r tabla-desc}
-tab <- datos %>% group_by(sexo) %>%
-  summarise(across(all_of(vars), ~ sprintf("%.2f (%.2f)", mean(.x), sd(.x))))
-tab <- rbind(mutate(tab, sexo = as.character(sexo)), c("Diferencia M − H", sprintf("%.2f", dbar)))
-names(tab) <- c("Grupo", etq)
-knitr::kable(tab, caption = "Tabla b.1. Media (desviación estándar) por sexo; n = 120 especialidades-semestre por grupo.")
+```{r descriptivos}
+datos %>% group_by(sexo) %>%
+  summarise(across(c(tasa_retiro, pct_irregular, edad_media), mean), n = n())
 ```
 
-Las mujeres muestran, en promedio, menor tasa de retiro, menor porcentaje en situación irregular y menor edad que los hombres de su misma especialidad y semestre. La Figura b.1 muestra que la mayoría de las diferencias de los pares está por debajo de cero en las tres variables.
-
-```{r fig-dif, fig.width=8, fig.height=3.2, fig.cap="Figura b.1. Diferencias mujeres − hombres por especialidad-semestre (n = 120)."}
-dl <- pivot_longer(as.data.frame(D), everything()) %>%
-  mutate(name = factor(name, levels = vars, labels = etq))
-ggplot(dl, aes(x = "", y = value)) +
-  geom_hline(yintercept = 0, linetype = 2, colour = "grey40") +
-  geom_boxplot(fill = "#9ecae1", width = 0.5) +
-  geom_jitter(width = 0.12, alpha = 0.35, size = 0.9) +
-  facet_wrap(~ name, scales = "free_y") +
-  labs(x = NULL, y = "Mujeres − hombres") + theme_minimal(base_size = 11)
+```{r boxplots, fig.height=2.8}
+datos_largo <- melt(datos[, c("sexo", "tasa_retiro", "pct_irregular", "edad_media")], id = "sexo")
+ggplot(datos_largo, aes(x = sexo, y = value, fill = sexo)) +
+  geom_boxplot() + facet_wrap(~ variable, scales = "free") +
+  scale_fill_manual(values = c("#FFD700", "#00BFFF")) +
+  labs(x = NULL, y = NULL, title = "Desempeño por sexo (120 especialidades-semestre)") +
+  theme_economist() + theme(legend.position = "none")
 ```
 
-## b.4 Técnica paramétrica: T² de Hotelling para muestras pareadas
+## 3. Caso univariado: prueba t para muestras dependientes
 
-**Supuesto de normalidad.** La prueba exige que el vector de diferencias **d**~i~ siga una distribución normal multivariada. No se rechaza la normalidad: Shapiro-Wilk multivariado W = `r sprintf("%.4f", sw$statistic)`, p `r fp(sw$p.value)`; prueba energy E = `r sprintf("%.3f", en$statistic)`, p `r fp(en$p.value)`.
+H0: μ1 − μ2 = 0  vs.  H1: μ1 − μ2 ≠ 0, para cada variable.
 
-**Estadístico.** Con **d̄** y **S**~D~ la media y la matriz de covarianzas de las diferencias, n = 120 pares y p = 3 variables:
-
-T² = n · **d̄**ᵀ **S**~D~^−1^ **d̄**,    F = (n − p) / [p (n − 1)] · T² ~ F(p, n − p)
-
-Resultado: T² = `r sprintf("%.2f", T2)`, F(`r p`, `r n - p`) = `r sprintf("%.2f", Fc)`, p `r fp(pF)`. Se rechaza H~0~: el vector medio de desempeño de las mujeres difiere del de los hombres.
-
-```{r tabla-ic}
-ic <- data.frame(Variable = etq, `Diferencia media` = sprintf("%.3f", dbar),
-                 `IC 95 % Bonferroni` = sprintf("[%.3f; %.3f]", dbar - tcrit * sqrt(diag(S) / n), dbar + tcrit * sqrt(diag(S) / n)),
-                 check.names = FALSE)
-knitr::kable(ic, caption = "Tabla b.2. Intervalos de confianza simultáneos de Bonferroni (95 %) para las diferencias mujeres − hombres.")
+```{r univariado}
+m1 <- datos %>% filter(sexo == "Mujeres") %>% select(tasa_retiro, pct_irregular, edad_media)
+m2 <- datos %>% filter(sexo == "Hombres") %>% select(tasa_retiro, pct_irregular, edad_media)
+t.test(m1$tasa_retiro, m2$tasa_retiro, paired = TRUE)
+t_test(data = datos, pct_irregular ~ sexo, paired = TRUE)
+t_test(data = datos, edad_media ~ sexo, paired = TRUE)
+X <- m1 - m2                      # matriz de diferencias (mujeres - hombres)
+sapply(X, function(d) shapiro.test(d)$p.value)
 ```
 
-Ningún intervalo contiene el cero, así que las tres componentes contribuyen a la diferencia. La mayor diferencia relativa está en la situación irregular, que es `r sprintf("%.1f", -dbar[2])` puntos porcentuales menor en las mujeres.
+Las tres diferencias son normales (p de Shapiro > 0.05) y las tres pruebas t rechazan H0 (p < 0.001): las mujeres tienen menor retiro, menor situación irregular y menor edad.
 
-## b.5 Técnicas no paramétricas
+## 4. Caso multivariado: T² de Hotelling para muestras dependientes
 
-**PERMANOVA.** Se aplicó `adonis2` (paquete *vegan*) sobre distancias euclidianas de las variables estandarizadas. Las permutaciones (9,999) se restringieron dentro de cada par, de modo que solo se intercambia la etiqueta de sexo dentro de la misma especialidad-semestre. Resultado: pseudo-F = `r sprintf("%.2f", pm$F[1])`, R² = `r sprintf("%.3f", pm$R2[1])`, p `r fp(pm[["Pr(>F)"]][1])`. La prueba de homogeneidad de dispersiones (`betadisper`) no la rechaza (F = `r sprintf("%.2f", bd$tab$F[1])`, p `r fp(bd$tab[["Pr(>F)"]][1])`). Por eso la diferencia detectada se atribuye a la ubicación (los centroides) y no a la dispersión.
+Como en clase, la prueba T² para muestras dependientes es la prueba de una muestra aplicada a la matriz de diferencias X.
 
-**Prueba de aleatorización sobre T².** Bajo H~0~ cada vector de diferencias es simétrico alrededor de cero, así que su signo puede invertirse al azar. Con 9,999 inversiones aleatorias de signo, ningún valor simulado alcanzó el T² observado: p `r fp(pperm)`. Esta prueba no requiere normalidad.
+H0: **μ**1 − **μ**2 = **0**  vs.  H1: **μ**1 − **μ**2 ≠ **0**
 
-Como seguimiento univariado, la prueba de rangos con signo de Wilcoxon también rechaza la igualdad en las tres variables (p `r fp(max(wil))` en todos los casos).
+```{r outliers}
+# Distancia de Mahalanobis (equivale a mvn(X, multivariateOutlierMethod = "quan"))
+d2 <- mahalanobis(X, colMeans(X), cov(X))
+sum(d2 > qchisq(0.975, df = 3))      # pares atípicos
+```
 
-## b.6 Conclusión
+Hay 5 pares atípicos de 120. Se conservan porque son carreras-semestre reales.
 
-Las técnicas paramétrica (T² de Hotelling pareada) y no paramétricas (PERMANOVA con permutaciones restringidas y aleatorización de signos) coinciden: **los vectores de ubicación de mujeres y hombres no son similares** (p < 0.001). Dentro de la misma especialidad y semestre, las alumnas de la UNALM se retiran menos (`r sprintf("%.2f", -dbar[1])` puntos porcentuales), están menos en situación irregular (`r sprintf("%.2f", -dbar[2])` puntos) y son en promedio `r sprintf("%.2f", -dbar[3])` años más jóvenes que los alumnos.
+```{r normalidad}
+# Supuesto de normalidad multivariada de la matriz de diferencias
+mshapiro.test(t(X))
+mvnorm.etest(X, R = 999)            # Székely-Rizzo (mvnTest = "energy")
+```
 
-**Limitaciones.** Los datos son agregados por especialidad, semestre y sexo, no individuales, y los semestres de una misma especialidad no son del todo independientes entre sí. Además, el SIGU es un sistema vivo: las cifras pueden variar respecto a la fecha de corte usada.
+No se rechaza la normalidad multivariada (p = 0.17 y p > 0.05), así que se puede aplicar T² de Hotelling.
 
-## Fuentes (parte b)
+```{r hotelling}
+## PRUEBA T2 de Hotelling
+xbar <- colMeans(X)
+xbar
 
-- Universidad Nacional Agraria La Molina. (2026). *Población Académica – Estadísticas institucionales SIGU*. https://reportes.lamolina.edu.pe/reportes/poblacion-academica (consultado el 06/12/2026).
-- Anderson, M. J. (2001). A new method for non-parametric multivariate analysis of variance. *Austral Ecology, 26*(1), 32–46.
-- Johnson, R. A., & Wichern, D. W. (2007). *Applied Multivariate Statistical Analysis* (6.ª ed.). Pearson.
-- Oksanen, J., et al. (2022). *vegan: Community Ecology Package*. R package.
-- Székely, G. J., & Rizzo, M. L. (2005). A new test for multivariate normality. *Journal of Multivariate Analysis, 93*(1), 58–80.
+# Usando la función lm
+y <- as.matrix(X)
+anova(lm(y ~ 1), test = "Hotelling-Lawley")
 
-## Anexo (parte b)
+# T2 = n * Hotelling-Lawley
+n <- nrow(X); p <- ncol(X)
+T2 <- n * t(xbar) %*% solve(cov(X)) %*% xbar
+T2
+```
 
-El código completo está en `parte_b.R` y los datos en `datos_parte_b.csv` (una fila por especialidad, semestre y sexo; columnas: ciclo, semestre, id_carrera, facultad, especialidad, sexo, n, retirados, irregulares, n_edad, suma_edad).
+```{r hotelling-paquetes, eval=FALSE}
+# Equivalentes de clase (dan el mismo T2 = 584 y F = 191.4):
+result <- Mpaired(T1 = m1, T2 = m2)   # librería MVTests
+summary(result)
+HotellingsT2(X)                       # librería ICSNP
+```
+
+**Conclusión.** T² = 584.0, F(3, 117) = 191.4, p < 0.001. Se rechaza H0: los vectores de medias de mujeres y hombres no son similares.
+
+```{r bonferroni}
+# Intervalos simultáneos de Bonferroni al 95 %
+tc <- qt(1 - 0.05 / (2 * p), n - 1)
+data.frame(dif = xbar, li = xbar - tc * sqrt(diag(cov(X)) / n),
+           ls = xbar + tc * sqrt(diag(cov(X)) / n))
+```
+
+Ningún intervalo contiene el cero: las tres variables contribuyen a la diferencia.
+
+## 5. Alternativa no paramétrica: PERMANOVA
+
+El PERMANOVA es un método no paramétrico alternativo al MANOVA y se basa en distancias. Como en el ejemplo **DBCA** de clase, el sexo es el tratamiento y cada especialidad-semestre es un bloque, lo que respeta las muestras dependientes.
+
+```{r permanova}
+# Matriz de datos multivariados (estandarizados)
+response_matrix <- scale(datos[, c("tasa_retiro", "pct_irregular", "edad_media")])
+# Calcular la matriz de distancias (Euclidiana)
+dist_matrix <- vegdist(response_matrix, method = "euclidean")
+# Aplicar PERMANOVA con adonis2
+set.seed(123)
+permanova_result <- adonis2(dist_matrix ~ sexo + par, by = "terms",
+                            data = datos, permutations = 9999)
+print(permanova_result)
+```
+
+```{r dispersion}
+# Supuesto: homogeneidad de dispersiones multivariadas
+permutest(betadisper(dist_matrix, datos$sexo), permutations = 999)
+```
+
+**Conclusión.** Hay diferencias entre mujeres y hombres (pseudo-F = 155.9, p < 0.001; el sexo explica el 15.2 % de la variación). Las dispersiones son homogéneas (p > 0.05), así que la diferencia es de ubicación y no de dispersión.
+
+## 6. Conclusión general
+
+La técnica paramétrica (T² de Hotelling para muestras dependientes) y la no paramétrica (PERMANOVA en bloques) coinciden: **los vectores de ubicación de mujeres y hombres no son similares** (p < 0.001). En la misma especialidad y semestre, las alumnas tienen 0.87 puntos menos de retiro, 4.35 puntos menos de situación irregular y son 0.56 años más jóvenes.
+
+**Fuentes.** UNALM (2026), *Población Académica – SIGU*, https://reportes.lamolina.edu.pe/reportes/poblacion-academica. Material del curso: `1.Clase_IM.R` (T² de Hotelling, muestras dependientes) y `Permanova.R` (PERMANOVA en DBCA). Anderson, M. J. (2001), *Austral Ecology* 26: 32–46. Johnson & Wichern (2007), *Applied Multivariate Statistical Analysis*.
