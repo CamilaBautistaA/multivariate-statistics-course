@@ -1,0 +1,227 @@
+---
+title: "Examen Final de Técnicas Multivariadas 2026-II — Pregunta 4"
+subtitle: "Regresión logística ordinal con odds proporcionales y emmeans: situación académica de los estudiantes de la UNALM"
+author: "Grupo 2 (Bloque 4)"
+date: "Diciembre 2026"
+output:
+  word_document: default
+  html_document:
+    toc: true
+    toc_float: true
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE, message = FALSE, warning = FALSE,
+                      fig.width = 6.5, fig.height = 3.6, dpi = 150, comment = "")
+options(width = 90)
+```
+
+# 1. Objetivo y datos
+
+**Pregunta 4.** Con una data apropiada aplique la regresión logística ordinal con odds proporcionales. Incluya el uso del paquete emmeans para analizar pendientes y probabilidades acumuladas.
+
+**Fuente.** Portal de Reportes Académicos del SIGU de la Universidad Nacional Agraria La Molina (https://reportes.lamolina.edu.pe), reporte *Población académica: alumnos matriculados*, semestre **2025-II** (fecha de consulta 07/12/2026). El portal publica los conteos por especialidad, sexo, edad (al 31/12/2025) y situación académica. Cada conteo se expandió a una fila por estudiante, lo que da **6,291 estudiantes** de pregrado (se excluyen 3 registros sin situación académica).
+
+**Variable respuesta ordinal: `situacion`** (riesgo académico creciente)
+
+| Nivel | Situación en el SIGU | Significado |
+|---|---|---|
+| 1. normal | Normal | Sin observación académica |
+| 2. observado | Observado, En prueba | Primera alerta por bajo rendimiento |
+| 3. separado | Separado, Suspendido, Separado por trika | Máxima sanción académica |
+
+**Predictores**
+
+* `sexo`: F (referencia) y M.
+* `edad`: años cumplidos (17 a 35; "35 años a más" se toma como 35).
+* `facultad`: 8 facultades (control; referencia Agronomía).
+
+```{r librerias}
+library(readxl)
+library(dplyr)
+library(forcats)
+library(ggplot2)
+library(MASS)       # polr
+library(ordinal)    # clm, nominal_test
+library(emmeans)
+library(multcomp)   # cld
+```
+
+```{r datos}
+data <- read_excel("datos_p4_ordinal.xlsx")
+str(data)
+
+data$situacion = factor(data$situacion,
+                        levels = c("normal", "observado", "separado"),
+                        ordered = TRUE)
+data$sexo     = fct_relevel(as.factor(data$sexo), c("F", "M"))
+data$facultad = as.factor(data$facultad)
+
+table(data$situacion)
+round(prop.table(table(data$sexo, data$situacion), 1) * 100, 2)
+tapply(data$edad, data$situacion, mean)
+```
+
+Los hombres tienen más observados (5.8 % frente a 4.0 %) y más separados (3.0 % frente a 1.4 %) que las mujeres, y la edad media es mayor en observados y separados (23.2 y 23.1 años) que en normales (22.4).
+
+```{r fig-descriptivo, fig.height=3}
+data %>% count(sexo, situacion) %>% group_by(sexo) %>%
+  mutate(pct = n / sum(n)) %>% filter(situacion != "normal") %>%
+  ggplot(aes(sexo, pct, fill = situacion)) +
+  geom_col(position = "dodge") +
+  scale_y_continuous(labels = scales::percent) +
+  labs(x = "Sexo", y = "% de estudiantes", fill = "Situación") +
+  theme_minimal() + theme(legend.position = "top")
+```
+
+# 2. Modelo de odds proporcionales
+
+El modelo logit acumulado con odds proporcionales es
+
+logit P(situación ≤ j) = θj − (β1·sexoM + β2·edad + γ·facultad),  j = normal, observado.
+
+Hay dos interceptos (θ, los *cut* o umbrales) y **una sola pendiente por predictor**, común a los dos cortes: ese es el supuesto de odds proporcionales. Con esta parametrización, un β positivo desplaza al estudiante hacia las categorías de mayor riesgo.
+
+```{r modelo}
+model <- polr(situacion ~ sexo + edad + facultad, data = data, Hess = TRUE)
+summary(model)
+
+# Cumulative Link Models (clm) del paquete {ordinal}: mismo modelo,
+# es el que se usa con emmeans
+m = clm(situacion ~ sexo + edad + facultad, data = data)
+summary(m)
+```
+
+**Significancia global (razón de verosimilitudes).** H0: β1 = β2 = … = βk = 0.
+
+```{r global}
+m0 = clm(situacion ~ 1, data = data)
+anova(m0, m)
+```
+
+LR = 58.9 con 9 gl (p < 0.001): al menos un coeficiente es distinto de cero.
+
+**Odds ratios con IC 95 %**
+
+```{r or}
+OR <- exp(cbind(OR = coef(model), confint.default(model)))
+round(OR, 3)
+```
+
+* **Sexo.** Los hombres tienen odds 1.68 veces mayores (IC 95 %: 1.38 a 2.06) que las mujeres de estar en una categoría de mayor riesgo, con igual edad y facultad.
+* **Edad.** Cada año adicional multiplica las odds de mayor riesgo por 1.047 (4.7 % más por año; IC 95 %: 1.022 a 1.073).
+* **Facultad.** Solo Economía y Planificación difiere de Agronomía (OR = 0.65, menos riesgo).
+
+# 3. Supuesto de odds proporcionales
+
+H0: cada pendiente es igual en los dos cortes (normal|observado y observado|separado). Se usa la prueba de efectos nominales de `ordinal`, que es una razón de verosimilitudes. En el script R se agrega la prueba de Brant (`brant::brant(model)`), igual que en clase.
+
+```{r supuesto}
+nominal_test(m)
+```
+
+Ningún predictor rechaza H0 al 5 % (sexo p = 0.077, edad p = 0.794, facultad p = 0.920), y liberar las pendientes casi no cambia el AIC (solo baja 1.2 unidades con sexo). **Se acepta el supuesto de odds proporcionales**, así que la regresión ordinal es preferible a la multinomial.
+
+**¿Interacción sexo × edad?** Se prueba si la pendiente de la edad cambia según el sexo.
+
+```{r interaccion}
+m2 = clm(situacion ~ sexo * edad + facultad, data = data)
+anova(m, m2)
+```
+
+La interacción no es significativa (p = 0.673): las pendientes de edad de mujeres y hombres son estadísticamente iguales. Se confirma con emmeans en la sección 4.
+
+# 4. emmeans: análisis de pendientes
+
+## 4.1 Pendiente de la edad en la escala logit
+
+`emtrends()` estima la pendiente de la edad (cambio en el log-odds de mayor riesgo por año). En el modelo con interacción (m2) se obtiene una pendiente por sexo y se comparan.
+
+```{r pendiente-logit}
+emtrends(m, var = "edad", specs = ~ edad, infer = TRUE)
+
+# Pendientes por sexo y su diferencia (modelo con interacción)
+emtrends(m2, var = "edad", specs = pairwise ~ sexo, infer = TRUE)
+```
+
+La pendiente común es 0.046 (p < 0.001), y exp(0.046) = 1.047 es el OR por año. Por sexo, la pendiente es 0.054 en mujeres y 0.043 en hombres. Ambas son positivas y significativas, y su diferencia (0.011) no lo es (p = 0.673).
+
+## 4.2 Pendiente de la edad sobre las probabilidades acumuladas
+
+Con `mode = "cum.prob"` la pendiente se mide en la escala de probabilidad: cuánto cambia P(situación ≤ corte) por cada año de edad, evaluada a los 22 años.
+
+```{r pendiente-cum}
+emtrends(m, var = "edad", specs = ~ cut | sexo,
+         mode = "cum.prob", at = list(edad = 22), infer = TRUE)
+
+# ¿La pendiente en probabilidad es distinta entre sexos?
+emtrends(m, var = "edad", specs = pairwise ~ sexo | cut,
+         mode = "cum.prob", at = list(edad = 22), infer = TRUE)$contrasts
+```
+
+A los 22 años, cada año adicional reduce la probabilidad de estar en situación normal, P(≤ normal), en 0.23 puntos porcentuales en mujeres y 0.36 en hombres. La reducción de P(≤ observado) es de 0.07 y 0.12 puntos. Todas las pendientes son negativas y significativas, y la diferencia entre sexos también lo es (p = 0.002 en ambos cortes). Aunque en la escala logit la pendiente es la misma para ambos sexos, en la escala de probabilidad es más empinada en los hombres, porque parten de un riesgo mayor.
+
+# 5. emmeans: probabilidades acumuladas
+
+`cut` actúa como un factor sintético con los dos umbrales: *normal|observado* es P(normal) y *observado|separado* es P(normal u observado), es decir 1 − P(separado).
+
+## 5.1 Probabilidades acumuladas por sexo
+
+```{r cum-sexo}
+cum_probs = m %>%
+  emmeans(specs = ~ cut | sexo, mode = "cum.prob")
+cum_probs
+
+# Comparación entre sexos en cada corte
+emmeans(m, specs = pairwise ~ sexo | cut, mode = "cum.prob")$contrasts
+```
+
+Promediando sobre las facultades y a la edad media (22.5 años), la probabilidad de estar en situación normal es 0.946 en mujeres y 0.912 en hombres, una diferencia de 3.4 puntos (p < 0.001). La probabilidad de no estar separado es 0.983 en mujeres y 0.972 en hombres, una diferencia de 1.1 puntos (p < 0.001).
+
+## 5.2 Probabilidades acumuladas por sexo a edades clave
+
+```{r cum-edad}
+cum_probs1 = m %>%
+  emmeans(specs = ~ cut | sexo * edad, mode = "cum.prob",
+          at = list(edad = c(19, 24, 30)))
+cum_probs1
+
+# Comparación de edades dentro de cada sexo y corte
+emmeans(m, specs = pairwise ~ edad | sexo * cut, mode = "cum.prob",
+        at = list(edad = c(19, 24, 30)), adjust = "tukey")$contrasts
+```
+
+```{r fig-cum, fig.height=3.8}
+emmip(m, cut ~ edad | sexo, mode = "cum.prob", CIs = TRUE,
+      at = list(edad = seq(17, 35, 2))) +
+  scale_y_continuous(labels = scales::percent) +
+  labs(y = "Probabilidad acumulada", x = "Edad (años)", color = "Corte") +
+  theme_minimal() + theme(legend.position = "top")
+```
+
+Las probabilidades acumuladas bajan con la edad y siempre están más abajo en los hombres. Por ejemplo, la probabilidad de estar en situación normal pasa de 0.953 a los 19 años a 0.925 a los 30 en mujeres, y de 0.924 a 0.880 en hombres. Todas las diferencias entre edades son significativas (Tukey, p < 0.01).
+
+## 5.3 Probabilidades acumuladas por facultad
+
+```{r cum-fac}
+cum_fac = emmeans(m, specs = ~ facultad | cut, mode = "cum.prob")
+cld(cum_fac, Letters = letters)
+```
+
+Economía y Planificación tiene la mayor probabilidad de situación normal (0.952) y Ciencias la menor (0.916). Solo esas dos facultades difieren entre sí: las que comparten letra no son distintas.
+
+# 6. Conclusiones
+
+1. El modelo de odds proporcionales es adecuado: es significativo en conjunto y el supuesto de pendientes iguales entre cortes no se rechaza para ningún predictor.
+2. **Sexo.** Los hombres tienen 68 % más odds de estar en una situación académica de mayor riesgo que las mujeres de la misma edad y facultad.
+3. **Pendientes.** La edad aumenta el riesgo (OR = 1.047 por año) con la misma pendiente logit en ambos sexos. En probabilidad, la pendiente es más empinada en los hombres (−0.36 frente a −0.23 puntos por año en P(normal) a los 22 años, p = 0.002).
+4. **Probabilidades acumuladas.** P(normal) es 0.946 en mujeres y 0.912 en hombres, y P(no separado) es 0.983 y 0.972. Ambas diferencias son significativas y bajan al aumentar la edad.
+
+**Limitación.** Los datos son conteos administrativos de un solo semestre; no incluyen notas ni condición socioeconómica.
+
+# Fuentes
+
+* Universidad Nacional Agraria La Molina. Reportes Académicos – SIGU, Población académica 2025-II. https://reportes.lamolina.edu.pe
+* Christensen, R. H. B. (2023). *ordinal: Regression Models for Ordinal Data*. R package.
+* Lenth, R. (2024). *emmeans: Estimated Marginal Means, aka Least-Squares Means*. R package.
+* Miranda, C. F. Regresión Logística Ordinal (material del curso Técnicas Multivariadas, UNALM).
